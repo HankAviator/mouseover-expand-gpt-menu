@@ -1,0 +1,35 @@
+# ChatGPT Hover Sidebar Drawer
+
+A Tampermonkey/Violentmonkey userscript that turns ChatGPT's collapsed left sidebar into a temporary hover drawer.
+
+When the sidebar is collapsed, move the pointer over the left sidebar rail or left edge of the page to open it. When the pointer leaves the expanded sidebar, the script collapses it again by clicking ChatGPT's own sidebar toggle button.
+
+## Supported Sites
+
+- `https://chatgpt.com/*`
+- `https://chat.openai.com/*`
+
+## Install
+
+1. Install a userscript manager:
+   - [Tampermonkey](https://www.tampermonkey.net/)
+   - [Violentmonkey](https://violentmonkey.github.io/)
+2. Create a new userscript.
+3. Paste the contents of [mouseover-expand-gpt-menu.user.js](./mouseover-expand-gpt-menu.user.js).
+4. Save the script and reload ChatGPT.
+
+## How It Works
+
+The script does not recreate or restyle ChatGPT's sidebar. It uses ChatGPT's existing controls:
+
+- Open selector: `button[aria-label="Open sidebar"]`
+- Close selector: `[data-testid="close-sidebar-button"]`, with `button[aria-label="Close sidebar"]` as a fallback
+- Expanded sidebar selector: `nav[aria-label="Chat history"]`, with `#stage-slideover-sidebar` as a fallback
+- Collapsed rail selector: `#stage-sidebar-tiny-bar`, with `nav[aria-label="Sidebar"]` as a fallback
+
+ChatGPT currently keeps both expanded and collapsed sidebar elements in the DOM, then changes interactivity with styles such as `pointer-events`. For that reason, this script checks whether controls are visible and usable instead of only checking whether elements exist.
+
+## Notes
+
+ChatGPT is a single-page app and its frontend can change without notice. The script uses a `MutationObserver` and stable attributes such as `aria-label`, `data-testid`, and landmark labels where possible, but future ChatGPT DOM changes may still require selector updates.
+
