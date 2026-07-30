@@ -29,7 +29,10 @@ The script does not recreate or restyle ChatGPT's sidebar. It uses ChatGPT's exi
 
 ChatGPT currently keeps both expanded and collapsed sidebar elements in the DOM, then changes interactivity with styles such as `pointer-events`. For that reason, this script checks whether controls are visible and usable instead of only checking whether elements exist.
 
+Open and close actions are guarded until ChatGPT's drawer transition settles. If
+an interrupted open leaves the sidebar clipped to the narrow rail width, the
+script resets it to the collapsed state before allowing another hover-open.
+
 ## Notes
 
 ChatGPT is a single-page app and its frontend can change without notice. The script uses a `MutationObserver` and stable attributes such as `aria-label`, `data-testid`, and landmark labels where possible, but future ChatGPT DOM changes may still require selector updates.
-

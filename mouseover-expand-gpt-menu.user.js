@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.1.0
+// @version      1.2.0
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
@@ -17,6 +17,8 @@
     collapsedHoverWidth: 56,
     openDelayMs: 0,
     closeDelayMs: 50,
+    transitionSettleMs: 450,
+    expandedMinWidth: 120,
     forceCollapseOnLeave: false,
     debug: false,
   };
@@ -48,6 +50,8 @@
   let openedByScript = false;
   let openTimer = 0;
   let closeTimer = 0;
+  let transitionTimer = 0;
+  let transition = null;
   let lastPointer = { x: -1, y: -1 };
   let observer = null;
 
@@ -123,10 +127,17 @@
     return findUsable(SELECTORS.collapsedRail);
   }
 
-  function isSidebarExpanded() {
+  function isSidebarOpen() {
     // ChatGPT currently keeps both open and close controls mounted. The useful
     // signal is which control is interactive, not whether it exists.
     return Boolean(getCloseButton());
+  }
+
+  function isSidebarFullyExpanded() {
+    if (!isSidebarOpen()) return false;
+
+    const rect = getRect(getExpandedSidebar());
+    return !rect || rect.width >= CONFIG.expandedMinWidth;
   }
 
   function isInCollapsedHoverArea(point) {
@@ -154,45 +165,91 @@
     return true;
   }
 
+  function beginTransition(direction) {
+    transition = direction;
+    openTimer = clearTimer(openTimer);
+    closeTimer = clearTimer(closeTimer);
+    transitionTimer = clearTimer(transitionTimer);
+    transitionTimer = window.setTimeout(settleTransition, CONFIG.transitionSettleMs);
+  }
+
+  function settleTransition() {
+    const completedTransition = transition;
+    transition = null;
+    transitionTimer = 0;
+
+    if (
+      (completedTransition === 'opening' || completedTransition === 'observing') &&
+      isSidebarOpen() &&
+      !isSidebarFullyExpanded()
+    ) {
+      // A second toggle during ChatGPT's opening animation can leave the page
+      // in a clipped, rail-width state. Reset it to the collapsed state first;
+      // syncFromPointer() can then perform a clean open if the pointer remains
+      // over the rail.
+      if (clickButton(getCloseButton(), 'resetting incomplete sidebar open')) {
+        beginTransition('closing');
+        return;
+      }
+    }
+
+    if (completedTransition === 'closing' && !isSidebarOpen()) {
+      openedByScript = false;
+    }
+
+    syncFromPointer();
+  }
+
   function scheduleOpen() {
     closeTimer = clearTimer(closeTimer);
-    if (openTimer || isSidebarExpanded()) return;
+    if (openTimer || transition || isSidebarOpen()) return;
 
     openTimer = window.setTimeout(() => {
       openTimer = 0;
-      if (isSidebarExpanded() || !isInCollapsedHoverArea(lastPointer)) return;
+      if (transition || isSidebarOpen() || !isInCollapsedHoverArea(lastPointer)) return;
 
       const opened = clickButton(getOpenButton(), 'opening sidebar');
       if (opened) {
         openedByScript = true;
+        beginTransition('opening');
       }
     }, CONFIG.openDelayMs);
   }
 
   function scheduleClose() {
     openTimer = clearTimer(openTimer);
-    if (closeTimer || !isSidebarExpanded()) return;
+    if (closeTimer || transition || !isSidebarFullyExpanded()) return;
     if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
 
     closeTimer = window.setTimeout(() => {
       closeTimer = 0;
-      if (!isSidebarExpanded() || isPointerInsideExpandedSidebar()) return;
+      if (transition || !isSidebarFullyExpanded() || isPointerInsideExpandedSidebar()) return;
       if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
 
       const closed = clickButton(getCloseButton(), 'closing sidebar');
       if (closed) {
-        openedByScript = false;
+        beginTransition('closing');
       }
     }, CONFIG.closeDelayMs);
   }
 
   function syncFromPointer() {
-    if (isSidebarExpanded()) {
+    if (transition) return;
+
+    if (isSidebarFullyExpanded()) {
       if (isPointerInsideExpandedSidebar()) {
         closeTimer = clearTimer(closeTimer);
       } else {
         scheduleClose();
       }
+      return;
+    }
+
+    if (isSidebarOpen()) {
+      // This may be a native transition that started outside the script, or a
+      // clipped state left over from an earlier race. Observe one settle window
+      // before deciding whether it needs to be reset.
+      beginTransition('observing');
       return;
     }
 
