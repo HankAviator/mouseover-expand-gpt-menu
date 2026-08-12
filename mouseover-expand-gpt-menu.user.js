@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.2.0
+// @version      1.3.0
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
@@ -52,8 +52,9 @@
   let closeTimer = 0;
   let transitionTimer = 0;
   let transition = null;
-  let lastPointer = { x: -1, y: -1 };
-  let observer = null;
+  let pointerX = -1;
+  let pointerY = -1;
+  let syncFrame = 0;
 
   function log(...args) {
     if (CONFIG.debug) {
@@ -72,13 +73,13 @@
     return element ? element.getBoundingClientRect() : null;
   }
 
-  function pointInRect(point, rect) {
+  function pointInRect(x, y, rect) {
     return (
       rect &&
-      point.x >= rect.left &&
-      point.x <= rect.right &&
-      point.y >= rect.top &&
-      point.y <= rect.bottom
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom
     );
   }
 
@@ -104,7 +105,11 @@
   }
 
   function findUsable(selector) {
-    return Array.from(document.querySelectorAll(selector)).find(elementLooksUsable) || null;
+    // Do not create an Array on every pointer update.
+    for (const element of document.querySelectorAll(selector)) {
+      if (elementLooksUsable(element)) return element;
+    }
+    return null;
   }
 
   function getOpenButton() {
@@ -140,21 +145,21 @@
     return !rect || rect.width >= CONFIG.expandedMinWidth;
   }
 
-  function isInCollapsedHoverArea(point) {
+  function isInCollapsedHoverArea() {
     const rail = getCollapsedRail();
     const railRect = getRect(rail);
 
-    if (railRect && pointInRect(point, railRect)) {
+    if (railRect && pointInRect(pointerX, pointerY, railRect)) {
       return true;
     }
 
-    return point.x >= 0 && point.x <= CONFIG.collapsedHoverWidth && point.y >= 0;
+    return pointerX >= 0 && pointerX <= CONFIG.collapsedHoverWidth && pointerY >= 0;
   }
 
   function isPointerInsideExpandedSidebar() {
     const sidebar = getExpandedSidebar();
     const rect = getRect(sidebar);
-    return pointInRect(lastPointer, rect);
+    return pointInRect(pointerX, pointerY, rect);
   }
 
   function clickButton(button, reason) {
@@ -204,16 +209,18 @@
     closeTimer = clearTimer(closeTimer);
     if (openTimer || transition || isSidebarOpen()) return;
 
-    openTimer = window.setTimeout(() => {
-      openTimer = 0;
-      if (transition || isSidebarOpen() || !isInCollapsedHoverArea(lastPointer)) return;
+    openTimer = window.setTimeout(openSidebar, CONFIG.openDelayMs);
+  }
 
-      const opened = clickButton(getOpenButton(), 'opening sidebar');
-      if (opened) {
-        openedByScript = true;
-        beginTransition('opening');
-      }
-    }, CONFIG.openDelayMs);
+  function openSidebar() {
+    openTimer = 0;
+    if (transition || isSidebarOpen() || !isInCollapsedHoverArea()) return;
+
+    const opened = clickButton(getOpenButton(), 'opening sidebar');
+    if (opened) {
+      openedByScript = true;
+      beginTransition('opening');
+    }
   }
 
   function scheduleClose() {
@@ -221,16 +228,18 @@
     if (closeTimer || transition || !isSidebarFullyExpanded()) return;
     if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
 
-    closeTimer = window.setTimeout(() => {
-      closeTimer = 0;
-      if (transition || !isSidebarFullyExpanded() || isPointerInsideExpandedSidebar()) return;
-      if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
+    closeTimer = window.setTimeout(closeSidebar, CONFIG.closeDelayMs);
+  }
 
-      const closed = clickButton(getCloseButton(), 'closing sidebar');
-      if (closed) {
-        beginTransition('closing');
-      }
-    }, CONFIG.closeDelayMs);
+  function closeSidebar() {
+    closeTimer = 0;
+    if (transition || !isSidebarFullyExpanded() || isPointerInsideExpandedSidebar()) return;
+    if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
+
+    const closed = clickButton(getCloseButton(), 'closing sidebar');
+    if (closed) {
+      beginTransition('closing');
+    }
   }
 
   function syncFromPointer() {
@@ -253,7 +262,7 @@
       return;
     }
 
-    if (isInCollapsedHoverArea(lastPointer)) {
+    if (isInCollapsedHoverArea()) {
       scheduleOpen();
     } else {
       openTimer = clearTimer(openTimer);
@@ -261,39 +270,36 @@
   }
 
   function handlePointerMove(event) {
-    lastPointer = { x: event.clientX, y: event.clientY };
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+
+    // Pointer events can arrive much faster than the display refresh rate.
+    // Keep only one pending callback instead of repeatedly scanning the DOM.
+    if (!syncFrame) {
+      syncFrame = window.requestAnimationFrame(flushPointerSync);
+    }
+  }
+
+  function flushPointerSync() {
+    syncFrame = 0;
     syncFromPointer();
   }
 
   function handlePointerLeaveDocument() {
-    lastPointer = { x: -1, y: -1 };
+    pointerX = -1;
+    pointerY = -1;
+    if (syncFrame) {
+      window.cancelAnimationFrame(syncFrame);
+      syncFrame = 0;
+    }
     openTimer = clearTimer(openTimer);
     scheduleClose();
   }
 
-  function attachObservers() {
-    if (observer) return;
-
-    observer = new MutationObserver(() => {
-      // ChatGPT is an SPA and can replace the sidebar subtree after navigation,
-      // login changes, or responsive layout changes. Re-evaluate against the
-      // current DOM instead of holding stale node references.
-      syncFromPointer();
-    });
-
-    observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['aria-label', 'title', 'data-testid', 'style', 'class'],
-    });
-  }
-
   function init() {
-    document.addEventListener('mousemove', handlePointerMove, { passive: true });
-    document.addEventListener('mouseleave', handlePointerLeaveDocument, { passive: true });
-    window.addEventListener('blur', handlePointerLeaveDocument, { passive: true });
-    attachObservers();
+    document.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('mouseleave', handlePointerLeaveDocument);
+    window.addEventListener('blur', handlePointerLeaveDocument);
     syncFromPointer();
     log('initialized');
   }

@@ -35,4 +35,4 @@ script resets it to the collapsed state before allowing another hover-open.
 
 ## Notes
 
-ChatGPT is a single-page app and its frontend can change without notice. The script uses a `MutationObserver` and stable attributes such as `aria-label`, `data-testid`, and landmark labels where possible, but future ChatGPT DOM changes may still require selector updates.
+ChatGPT is a single-page app and its frontend can change without notice. The script avoids a page-wide `MutationObserver` to keep memory use low, and rechecks stable attributes such as `aria-label`, `data-testid`, and landmark labels on pointer movement instead. Future ChatGPT DOM changes may still require selector updates.
