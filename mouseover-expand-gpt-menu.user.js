@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.4.0
+// @version      1.9.0
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
