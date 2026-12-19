@@ -5,14 +5,16 @@
   body { margin: 0 }
   aside { width: 260px; height: 600px }
   nav { height: 500px }
-  #rail { width: 56px }
+  #rail { width: 52px; pointer-events: none }
+  #rail button { pointer-events: auto }
+  [inert] { position: absolute }
   #hide { height: 48px }
 </style>
 <aside>
   <nav id="rail" aria-label="Show sidebar">
     <button aria-label="Show sidebar">Show</button>
   </nav>
-  <div id="drawer" hidden>
+  <div id="drawer" inert>
     <button id="hide" aria-label="Hide sidebar">Hide</button>
     <nav aria-label="Chat history">Chats</nav>
   </div>
@@ -23,8 +25,8 @@
   const drawer = document.querySelector('#drawer');
   const show = rail.querySelector('button');
   const hide = document.querySelector('#hide');
-  show.onclick = () => { rail.hidden = true; drawer.hidden = false; };
-  hide.onclick = () => { rail.hidden = false; drawer.hidden = true; };
+  show.onclick = () => { rail.inert = true; drawer.inert = false; };
+  hide.onclick = () => { rail.inert = false; drawer.inert = true; };
 </script>
 <script src="../mouseover-expand-gpt-menu.user.js"></script>
 <script>
@@ -37,17 +39,17 @@
     hide.setAttribute('aria-label', closeLabel);
     move(20);
     await wait(600);
-    if (drawer.hidden) throw Error(openLabel + ' failed over the header');
+    if (drawer.inert) throw Error(openLabel + ' failed over the header');
     const menu = document.createElement('div');
     menu.setAttribute('role', 'menu');
     menu.textContent = 'Move to project';
     document.body.append(menu);
     move(400);
     await wait(150);
-    if (drawer.hidden) throw Error('Closed during menu interaction');
+    if (drawer.inert) throw Error('Closed during menu interaction');
     menu.remove();
     await wait(700);
-    if (!drawer.hidden) throw Error(closeLabel + ' failed after dismissal');
+    if (!drawer.inert) throw Error(closeLabel + ' failed after dismissal');
   }
   window.onload = async () => {
     const output = document.querySelector('#result');

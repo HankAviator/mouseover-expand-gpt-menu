@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.9.1
+// @version      1.9.2
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
@@ -38,19 +38,23 @@
       '[data-radix-popper-content-wrapper] [data-state="open"]',
     ].join(','),
     openButton: [
+      'button[data-initial-home-action="app-shell-sidebar:expand"]',
       sidebarButton('Show sidebar'),
       sidebarButton('Open sidebar'),
     ].join(','),
     closeButton: [
+      'button[data-initial-home-action="app-shell-sidebar:collapse"]',
       '[data-testid="close-sidebar-button"]',
       sidebarButton('Hide sidebar'),
       sidebarButton('Close sidebar'),
     ].join(','),
     expandedSidebar: [
+      '#app-shell-sidebar',
       'nav[aria-label="Chat history"]',
       '#stage-slideover-sidebar',
     ].join(','),
     collapsedRail: [
+      '[data-app-navigation-rail="true"]',
       '#stage-sidebar-tiny-bar',
       'nav[aria-label="Show sidebar"]',
       'nav[aria-label="Sidebar"]',
@@ -98,21 +102,17 @@
   }
 
   function elementLooksUsable(element) {
-    if (!element || !element.isConnected) return false;
+    if (!element.isConnected || element.disabled || element.closest('[inert]')) return false;
 
     const rect = getRect(element);
     if (!rect || rect.width <= 0 || rect.height <= 0) return false;
 
-    for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
-      const style = window.getComputedStyle(node);
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        style.pointerEvents === 'none' ||
-        Number(style.opacity) === 0
-      ) {
-        return false;
-      }
+    // The rail uses pointer-events:none, but its buttons override it with auto.
+    // Only the target's computed value determines pointer eligibility.
+    const style = window.getComputedStyle(element);
+    if (style.visibility !== 'visible' || style.pointerEvents === 'none') return false;
+    for (let node = element; node; node = node.parentElement) {
+      if (Number(window.getComputedStyle(node).opacity) === 0) return false;
     }
 
     return true;
