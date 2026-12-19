@@ -24,10 +24,10 @@ The drawer stays open while you use a menu, choose a project, confirm deletion, 
 
 The script does not recreate or restyle ChatGPT's sidebar. It uses ChatGPT's existing controls:
 
-- Open selector: `button[aria-label="Open sidebar"]`
-- Close selector: `[data-testid="close-sidebar-button"]`, with `button[aria-label="Close sidebar"]` as a fallback
+- Open button labeled `Show sidebar` or `Open sidebar`
+- Close button labeled `Hide sidebar` or `Close sidebar`, or marked `data-testid="close-sidebar-button"`
 - Expanded sidebar selector: `nav[aria-label="Chat history"]`, with `#stage-slideover-sidebar` as a fallback
-- Collapsed rail selector: `#stage-sidebar-tiny-bar`, with `nav[aria-label="Sidebar"]` as a fallback
+- Collapsed rail identified by `#stage-sidebar-tiny-bar` or navigation labeled `Show sidebar` or `Sidebar`
 
 ChatGPT currently keeps both expanded and collapsed sidebar elements in the DOM, then changes interactivity with styles such as `pointer-events`. For that reason, this script checks whether controls are visible and usable instead of only checking whether elements exist.
 

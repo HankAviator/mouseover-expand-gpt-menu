@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.9.0
+// @version      1.9.1
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
@@ -23,6 +23,10 @@
     debug: false,
   };
 
+  function sidebarButton(label) {
+    return `:is(button, [role="button"]):is([aria-label="${label}"], [title="${label}"])`;
+  }
+
   const SELECTORS = {
     overlay: [
       '[role="menu"]',
@@ -34,17 +38,13 @@
       '[data-radix-popper-content-wrapper] [data-state="open"]',
     ].join(','),
     openButton: [
-      'button[aria-label="Open sidebar"]',
-      '[role="button"][aria-label="Open sidebar"]',
-      'button[title="Open sidebar"]',
-      '[role="button"][title="Open sidebar"]',
+      sidebarButton('Show sidebar'),
+      sidebarButton('Open sidebar'),
     ].join(','),
     closeButton: [
       '[data-testid="close-sidebar-button"]',
-      'button[aria-label="Close sidebar"]',
-      '[role="button"][aria-label="Close sidebar"]',
-      'button[title="Close sidebar"]',
-      '[role="button"][title="Close sidebar"]',
+      sidebarButton('Hide sidebar'),
+      sidebarButton('Close sidebar'),
     ].join(','),
     expandedSidebar: [
       'nav[aria-label="Chat history"]',
@@ -52,6 +52,7 @@
     ].join(','),
     collapsedRail: [
       '#stage-sidebar-tiny-bar',
+      'nav[aria-label="Show sidebar"]',
       'nav[aria-label="Sidebar"]',
     ].join(','),
   };
@@ -189,7 +190,10 @@
     if ((openedByScript || CONFIG.forceCollapseOnLeave) && completed !== 'closing' && waitForOverlay()) return;
     const close = findUsable(SELECTORS.closeButton);
     expanded = Boolean(close);
-    bounds = getRect(findUsable(expanded ? SELECTORS.expandedSidebar : SELECTORS.collapsedRail));
+    const panel = findUsable(expanded ? SELECTORS.expandedSidebar : SELECTORS.collapsedRail);
+    // The Hide sidebar button can sit above the history navigation.
+    const container = close?.closest('aside, [role="complementary"]');
+    bounds = getRect(container && (!panel || container.contains(panel)) ? container : panel);
     inside = pointerInside();
 
     if (!expanded) {

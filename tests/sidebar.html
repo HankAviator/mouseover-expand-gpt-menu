@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sidebar hover regression test</title>
+<style>
+  body { margin: 0 }
+  aside { width: 260px; height: 600px }
+  nav { height: 500px }
+  #rail { width: 56px }
+  #hide { height: 48px }
+</style>
+<aside>
+  <nav id="rail" aria-label="Show sidebar">
+    <button aria-label="Show sidebar">Show</button>
+  </nav>
+  <div id="drawer" hidden>
+    <button id="hide" aria-label="Hide sidebar">Hide</button>
+    <nav aria-label="Chat history">Chats</nav>
+  </div>
+</aside>
+<pre id="result">Running</pre>
+<script>
+  const rail = document.querySelector('#rail');
+  const drawer = document.querySelector('#drawer');
+  const show = rail.querySelector('button');
+  const hide = document.querySelector('#hide');
+  show.onclick = () => { rail.hidden = true; drawer.hidden = false; };
+  hide.onclick = () => { rail.hidden = false; drawer.hidden = true; };
+</script>
+<script src="../mouseover-expand-gpt-menu.user.js"></script>
+<script>
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function move(x) {
+    document.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: 15 }));
+  }
+  async function check(openLabel, closeLabel) {
+    show.setAttribute('aria-label', openLabel);
+    hide.setAttribute('aria-label', closeLabel);
+    move(20);
+    await wait(600);
+    if (drawer.hidden) throw Error(openLabel + ' failed over the header');
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.textContent = 'Move to project';
+    document.body.append(menu);
+    move(400);
+    await wait(150);
+    if (drawer.hidden) throw Error('Closed during menu interaction');
+    menu.remove();
+    await wait(700);
+    if (!drawer.hidden) throw Error(closeLabel + ' failed after dismissal');
+  }
+  window.onload = async () => {
+    const output = document.querySelector('#result');
+    try {
+      await check('Show sidebar', 'Hide sidebar');
+      rail.setAttribute('aria-label', 'Sidebar');
+      await check('Open sidebar', 'Close sidebar');
+      output.textContent = 'PASS';
+    } catch (error) {
+      output.textContent = 'FAIL ' + error.message;
+    }
+  };
+</script>
