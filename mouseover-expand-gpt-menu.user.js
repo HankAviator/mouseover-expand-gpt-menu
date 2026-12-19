@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Hover Sidebar Drawer
 // @namespace    https://github.com/HankAviator/mouseover-expand-gpt-menu
-// @version      1.3.0
+// @version      1.4.0
 // @description  Temporarily opens ChatGPT's collapsed sidebar on hover and closes it when the pointer leaves.
 // @author       HankAviator
 // @match        https://chatgpt.com/*
@@ -24,6 +24,15 @@
   };
 
   const SELECTORS = {
+    overlay: [
+      '[role="menu"]',
+      '[role="dialog"]',
+      '[role="alertdialog"]',
+      '[role="listbox"]',
+      '[aria-modal="true"]',
+      'dialog[open]',
+      '[data-radix-popper-content-wrapper] [data-state="open"]',
+    ].join(','),
     openButton: [
       'button[aria-label="Open sidebar"]',
       '[role="button"][aria-label="Open sidebar"]',
@@ -54,7 +63,11 @@
   let transition = null;
   let pointerX = -1;
   let pointerY = -1;
-  let syncFrame = 0;
+  let bounds = null;
+  let expanded = false;
+  let inside = false;
+  let dragging = false;
+  let heldOverlay = null;
 
   function log(...args) {
     if (CONFIG.debug) {
@@ -105,203 +118,186 @@
   }
 
   function findUsable(selector) {
-    // Do not create an Array on every pointer update.
     for (const element of document.querySelectorAll(selector)) {
       if (elementLooksUsable(element)) return element;
     }
     return null;
   }
 
-  function getOpenButton() {
-    return findUsable(SELECTORS.openButton);
+  function pointerInside() {
+    return pointInRect(pointerX, pointerY, bounds) ||
+      (!expanded && pointerX >= 0 && pointerX <= CONFIG.collapsedHoverWidth && pointerY >= 0);
   }
 
-  function getCloseButton() {
-    return findUsable(SELECTORS.closeButton);
+  function cancelClose() {
+    closeTimer = clearTimer(closeTimer);
+    if (heldOverlay) {
+      overlayObserver.disconnect();
+      heldOverlay = null;
+    }
   }
 
-  function getExpandedSidebar() {
-    const sidebar = findUsable(SELECTORS.expandedSidebar);
-    if (sidebar) return sidebar;
+  // ChatGPT renders menus and dialogs outside the sidebar. Watch only the
+  // active popup and its path to the root, including removal of a portal.
+  const overlayObserver = new MutationObserver(records => {
+    if (!heldOverlay || (heldOverlay.isConnected && records.every(r => r.type === 'childList'))) return;
+    // Allow a submenu or confirmation to replace the previous popup.
+    beginTransition('overlay', CONFIG.closeDelayMs);
+  });
 
-    const closeButton = getCloseButton();
-    return closeButton ? closeButton.closest('#stage-slideover-sidebar, nav[aria-label="Chat history"]') : null;
-  }
-
-  function getCollapsedRail() {
-    return findUsable(SELECTORS.collapsedRail);
-  }
-
-  function isSidebarOpen() {
-    // ChatGPT currently keeps both open and close controls mounted. The useful
-    // signal is which control is interactive, not whether it exists.
-    return Boolean(getCloseButton());
-  }
-
-  function isSidebarFullyExpanded() {
-    if (!isSidebarOpen()) return false;
-
-    const rect = getRect(getExpandedSidebar());
-    return !rect || rect.width >= CONFIG.expandedMinWidth;
-  }
-
-  function isInCollapsedHoverArea() {
-    const rail = getCollapsedRail();
-    const railRect = getRect(rail);
-
-    if (railRect && pointInRect(pointerX, pointerY, railRect)) {
+  function waitForOverlay() {
+    for (const popup of document.querySelectorAll(SELECTORS.overlay)) {
+      if (popup.closest('[hidden], [data-state="closed"]') || !popup.getClientRects().length) continue;
+      if (window.getComputedStyle(popup).visibility === 'hidden') continue;
+      heldOverlay = popup;
+      for (let node = popup; node; node = node.parentElement) {
+        overlayObserver.observe(node, {
+          childList: node !== popup,
+          attributeFilter: ['hidden', 'open', 'data-state', 'aria-hidden', 'style', 'class', 'role'],
+        });
+      }
       return true;
     }
-
-    return pointerX >= 0 && pointerX <= CONFIG.collapsedHoverWidth && pointerY >= 0;
+    return false;
   }
 
-  function isPointerInsideExpandedSidebar() {
-    const sidebar = getExpandedSidebar();
-    const rect = getRect(sidebar);
-    return pointInRect(pointerX, pointerY, rect);
-  }
-
-  function clickButton(button, reason) {
-    if (!button) return false;
-
-    log(reason, button);
-    button.click();
-    return true;
-  }
-
-  function beginTransition(direction) {
+  function beginTransition(direction, delay = CONFIG.transitionSettleMs) {
     transition = direction;
     openTimer = clearTimer(openTimer);
-    closeTimer = clearTimer(closeTimer);
+    cancelClose();
     transitionTimer = clearTimer(transitionTimer);
-    transitionTimer = window.setTimeout(settleTransition, CONFIG.transitionSettleMs);
+    transitionTimer = window.setTimeout(settleTransition, delay);
+  }
+
+  function toggle(button, direction) {
+    log(direction, button);
+    beginTransition(direction);
+    button.click();
   }
 
   function settleTransition() {
-    const completedTransition = transition;
+    const completed = transition;
     transition = null;
     transitionTimer = 0;
+    refreshBounds(completed);
+  }
 
-    if (
-      (completedTransition === 'opening' || completedTransition === 'observing') &&
-      isSidebarOpen() &&
-      !isSidebarFullyExpanded()
-    ) {
-      // A second toggle during ChatGPT's opening animation can leave the page
-      // in a clipped, rail-width state. Reset it to the collapsed state first;
-      // syncFromPointer() can then perform a clean open if the pointer remains
-      // over the rail.
-      if (clickButton(getCloseButton(), 'resetting incomplete sidebar open')) {
-        beginTransition('closing');
-        return;
-      }
-    }
+  function refreshBounds(completed) {
+    if (transition) return;
+    // Modal dialogs can temporarily disable all sidebar controls.
+    if (heldOverlay) return;
+    if ((openedByScript || CONFIG.forceCollapseOnLeave) && completed !== 'closing' && waitForOverlay()) return;
+    const close = findUsable(SELECTORS.closeButton);
+    expanded = Boolean(close);
+    bounds = getRect(findUsable(expanded ? SELECTORS.expandedSidebar : SELECTORS.collapsedRail));
+    inside = pointerInside();
 
-    if (completedTransition === 'closing' && !isSidebarOpen()) {
+    if (!expanded) {
       openedByScript = false;
+      cancelClose();
+      if (inside && completed !== 'opening' && completed !== 'manual') scheduleOpen();
+      return;
     }
 
-    syncFromPointer();
+    if (bounds && bounds.width < CONFIG.expandedMinWidth) {
+      // Give a native animation time to finish before resetting a clipped drawer.
+      if (completed === 'opening' || completed === 'observing') {
+        toggle(close, 'closing');
+      } else {
+        beginTransition('observing');
+      }
+      return;
+    }
+
+    if (inside) cancelClose();
+    else if (completed === 'exit' && !dragging) toggle(close, 'closing');
+    else scheduleClose();
   }
 
   function scheduleOpen() {
-    closeTimer = clearTimer(closeTimer);
-    if (openTimer || transition || isSidebarOpen()) return;
-
-    openTimer = window.setTimeout(openSidebar, CONFIG.openDelayMs);
-  }
-
-  function openSidebar() {
-    openTimer = 0;
-    if (transition || isSidebarOpen() || !isInCollapsedHoverArea()) return;
-
-    const opened = clickButton(getOpenButton(), 'opening sidebar');
-    if (opened) {
-      openedByScript = true;
-      beginTransition('opening');
-    }
+    if (openTimer || transition) return;
+    openTimer = window.setTimeout(() => {
+      openTimer = 0;
+      if (!inside || dragging) return;
+      if (findUsable(SELECTORS.closeButton)) {
+        refreshBounds();
+        return;
+      }
+      const open = findUsable(SELECTORS.openButton);
+      if (open) {
+        openedByScript = true;
+        toggle(open, 'opening');
+      }
+    }, CONFIG.openDelayMs);
   }
 
   function scheduleClose() {
-    openTimer = clearTimer(openTimer);
-    if (closeTimer || transition || !isSidebarFullyExpanded()) return;
+    if (closeTimer || transition || heldOverlay || dragging || inside || !expanded) return;
     if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
-
-    closeTimer = window.setTimeout(closeSidebar, CONFIG.closeDelayMs);
+    closeTimer = window.setTimeout(() => {
+      closeTimer = 0;
+      if (!inside && !dragging) refreshBounds('exit');
+    }, CONFIG.closeDelayMs);
   }
 
-  function closeSidebar() {
-    closeTimer = 0;
-    if (transition || !isSidebarFullyExpanded() || isPointerInsideExpandedSidebar()) return;
-    if (!CONFIG.forceCollapseOnLeave && !openedByScript) return;
-
-    const closed = clickButton(getCloseButton(), 'closing sidebar');
-    if (closed) {
-      beginTransition('closing');
-    }
-  }
-
-  function syncFromPointer() {
-    if (transition) return;
-
-    if (isSidebarFullyExpanded()) {
-      if (isPointerInsideExpandedSidebar()) {
-        closeTimer = clearTimer(closeTimer);
-      } else {
-        scheduleClose();
-      }
-      return;
-    }
-
-    if (isSidebarOpen()) {
-      // This may be a native transition that started outside the script, or a
-      // clipped state left over from an earlier race. Observe one settle window
-      // before deciding whether it needs to be reset.
-      beginTransition('observing');
-      return;
-    }
-
-    if (isInCollapsedHoverArea()) {
-      scheduleOpen();
+  // Normal movement only compares coordinates with cached bounds.
+  function updatePointer(x, y) {
+    pointerX = x;
+    pointerY = y;
+    if (transition || dragging || heldOverlay) return;
+    const next = pointerInside();
+    if (next === inside) return;
+    inside = next;
+    if (inside) {
+      cancelClose();
+      if (!expanded) scheduleOpen();
     } else {
       openTimer = clearTimer(openTimer);
+      scheduleClose();
     }
   }
 
-  function handlePointerMove(event) {
-    pointerX = event.clientX;
-    pointerY = event.clientY;
-
-    // Pointer events can arrive much faster than the display refresh rate.
-    // Keep only one pending callback instead of repeatedly scanning the DOM.
-    if (!syncFrame) {
-      syncFrame = window.requestAnimationFrame(flushPointerSync);
-    }
-  }
-
-  function flushPointerSync() {
-    syncFrame = 0;
-    syncFromPointer();
-  }
-
-  function handlePointerLeaveDocument() {
-    pointerX = -1;
-    pointerY = -1;
-    if (syncFrame) {
-      window.cancelAnimationFrame(syncFrame);
-      syncFrame = 0;
-    }
-    openTimer = clearTimer(openTimer);
-    scheduleClose();
+  function leaveDocument() {
+    updatePointer(-1, -1);
   }
 
   function init() {
-    document.addEventListener('pointermove', handlePointerMove, { passive: true });
-    document.addEventListener('mouseleave', handlePointerLeaveDocument);
-    window.addEventListener('blur', handlePointerLeaveDocument);
-    syncFromPointer();
-    log('initialized');
+    document.addEventListener('pointermove', e => updatePointer(e.clientX, e.clientY), { passive: true });
+    document.addEventListener('mouseleave', leaveDocument);
+    window.addEventListener('blur', leaveDocument);
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(refreshBounds, 100);
+    });
+    // Keyboard shortcuts can collapse a manually opened sidebar without a click.
+    document.addEventListener('pointerover', e => {
+      if (!expanded || transition || heldOverlay || e.clientX > CONFIG.collapsedHoverWidth) return;
+      if (e.target.closest(SELECTORS.collapsedRail)) {
+        pointerX = e.clientX;
+        pointerY = e.clientY;
+        refreshBounds();
+      }
+    });
+    document.addEventListener('click', e => {
+      if (!e.isTrusted || !e.target.closest(SELECTORS.openButton + ',' + SELECTORS.closeButton)) return;
+      openedByScript = false;
+      beginTransition('manual');
+    }, true);
+    document.addEventListener('dragstart', e => {
+      if (heldOverlay || !e.target.closest(SELECTORS.expandedSidebar)) return;
+      dragging = true;
+      cancelClose();
+    }, true);
+    function finishDrag(e) {
+      if (!dragging) return;
+      dragging = false;
+      updatePointer(e.clientX, e.clientY);
+      scheduleClose();
+    }
+    document.addEventListener('drop', finishDrag, true);
+    document.addEventListener('dragend', finishDrag, true);
+    refreshBounds();
   }
 
   if (document.readyState === 'loading') {

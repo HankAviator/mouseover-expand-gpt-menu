@@ -4,6 +4,8 @@ A Tampermonkey/Violentmonkey userscript that turns ChatGPT's collapsed left side
 
 When the sidebar is collapsed, move the pointer over the left sidebar rail or left edge of the page to open it. When the pointer leaves the expanded sidebar, the script collapses it again by clicking ChatGPT's own sidebar toggle button.
 
+The drawer stays open while you use a menu, choose a project, confirm deletion, or drag a chat. Once the action ends, the drawer closes if the pointer is outside. A sidebar you opened manually stays open by default.
+
 ## Supported Sites
 
 - `https://chatgpt.com/*`
@@ -35,4 +37,6 @@ script resets it to the collapsed state before allowing another hover-open.
 
 ## Notes
 
-ChatGPT is a single-page app and its frontend can change without notice. The script avoids a page-wide `MutationObserver` to keep memory use low, and rechecks stable attributes such as `aria-label`, `data-testid`, and landmark labels on pointer movement instead. Future ChatGPT DOM changes may still require selector updates.
+Pointer movement uses cached sidebar dimensions. The script rechecks the page at sidebar boundaries, after transitions, and after resizing. It uses no polling or animation loop. While a popup is active, a temporary observer watches the popup and its ancestors for dismissal without scanning the page for changes.
+
+Any visible menu or dialog can delay closing, including one opened outside the sidebar. Changes to ChatGPT's markup may require selector updates.
